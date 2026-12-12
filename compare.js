@@ -195,8 +195,10 @@ function run(save,auto){
   var c0=C;
   C.busy=true;C.err="";F.render();var q={api:"cmp",t1:C.t1,t2:C.t2};
   if(save){q.save=1;q.c1=JSON.stringify(cap[1]);q.c2=JSON.stringify(cap[2])}
-  else if(auto){var AU=JSON.stringify({mode:"auto",captainId:null,multiplier:2});q.c1=AU;q.c2=AU}
-  else{var a=ovOf(C.t1),b=ovOf(C.t2);if(a)q.c1=a;if(b)q.c2=b}
+  else{
+    var AU=auto?JSON.stringify({mode:"auto",captainId:null,multiplier:2}):null;
+    var ovI=function(i,k){var s=ovOf(k);if(s)return s;var o=!C.capUser&&C.capOv&&C.capOv[i];return o?JSON.stringify(o):AU};
+    var a=ovI(1,C.t1),b=ovI(2,C.t2);if(a)q.c1=a;if(b)q.c2=b}
   var job=C.mode==="m"?new Promise(function(res){res(memberR())}):apiR(q);
   return job.then(function(r){C=c0;C.busy=false;
     if(!r||r.error||!r.team1RawPlayers||!r.team2RawPlayers){
@@ -213,7 +215,7 @@ function start(){
   apiR({api:"prep",t1:C.t1,t2:C.t2}).then(function(p){C=c0;C.busy=false;if(!p||p.error||!p.team1||!p.team2){C.err=(p&&(p.error||p.message))||"تعذّر تجهيز المقارنة";toast(C.err);F.render();return}C.prep=p;
     if(p.team1.needsCaptain||p.team2.needsCaptain){F.render();openCap()}else run(false)}).catch(function(){C=c0;C.busy=false;C.err="حصل خطأ في تجهيز المقارنة أو السيرفر اتأخر";toast(C.err);F.render()})}
 function openCap(){
-  var p=C.prep;[1,2].forEach(function(i){var s=p["team"+i].saved||{mode:"auto",captainId:null,multiplier:2},k=i===1?C.t1:C.t2;cap[i]={mode:s.mode||"auto",captainId:s.captainId||null,multiplier:Number(s.multiplier)===3?3:2};if(SH[k])cap[i]={mode:"shock",captainId:null,multiplier:SH[k]}});
+  var p=C.prep;[1,2].forEach(function(i){var s=p["team"+i].saved||{mode:"auto",captainId:null,multiplier:2},k=i===1?C.t1:C.t2;cap[i]={mode:s.mode||"auto",captainId:s.captainId||null,multiplier:Number(s.multiplier)===3?3:2};if(SH[k])cap[i]={mode:"shock",captainId:null,multiplier:SH[k]};else if(!C.capUser&&C.capOv&&C.capOv[i])cap[i]={mode:"manual",captainId:C.capOv[i].captainId,multiplier:C.capOv[i].multiplier}});
   ct=1;paintCap(true)}
 function paintCap(first){
   var p=C.prep,c=cap[ct],t=p["team"+ct],on=function(m,id){return c.mode===m&&(m!=="manual"||String(c.captainId)===String(id))};
@@ -279,7 +281,7 @@ R.click=(function(prev){return function(e){
   if((m=t.closest("[data-ccm]"))){if(cap[ct].mode!=="none"){cap[ct].multiplier=Number(m.getAttribute("data-ccm"));paintCap()}return true}
   if((m=t.closest("[data-ccp]"))){var z=m.getAttribute("data-ccp").split(":");cap[ct].mode=z[0];cap[ct].captainId=z[1]||null;paintCap();return true}
   if(t.closest("[data-ccx]")){F.pop();return true}
-  if(t.closest("[data-ccok]")){F.pop();run(true);return true}
+  if(t.closest("[data-ccok]")){F.pop();C.capUser=true;run(true);return true}
   if((m=t.closest("[data-cmem]"))){var w=m.getAttribute("data-cmem").split(":"),nm=DEC(w[1]),rr=C.RS.r,tm=(rr.team1Details||[]).some(function(x){return x.name===nm&&String(x.id)===w[0]})?1:2;pitchSheet(w[0],nm,rr["team"+tm+"Details"]||[],tm===1?rr.team1Name:rr.team2Name);return true}
   if((m=t.closest("[data-cwt]"))&&m.tagName==="INPUT"){var n=m.getAttribute("data-cwt");C.WI["s"+n]=m.checked;if(!C.WI.s1&&!C.WI.s2){C.WI.s1=C.WI.s2=true}if(C.WI.applied)C.WI.applied=wiCalc();F.render();return true}
   if((m=t.closest("[data-cwi]"))){var ww=m.getAttribute("data-cwi").split(":"),rw=C.WI.rows[Number(ww[0])];if(rw){var cu=rw.key in C.WI.preds?C.WI.preds[rw.key]:rw.points,nv=Math.max(-10,Math.min(40,cu+Number(ww[1])));if(nv===rw.points)delete C.WI.preds[rw.key];else C.WI.preds[rw.key]=nv;if(C.WI.applied)C.WI.applied=wiCalc();F.render()}return true}
@@ -292,6 +294,14 @@ R.cmp2=function(){C=MAINC;ACT=null;setMode("m");F.setTab("cmp")};
 
 /* لما تفتح المقارنة وفيها عضوين/تيمين محفوظين من قبل، بنعيد التحليل لوحدنا عشان تلاقيها قدامك بأحدث نقاط */
 var TRIED={};
+function capOvFor(p){
+  var CP=window.__capPicks;if(!CP||!p)return Promise.resolve(null);
+  return CP.get(p.gameweek||S.gw).then(function(map){
+    var out={1:null,2:null};
+    [1,2].forEach(function(i){var t=p["team"+i],L=map[t.name]||[],ids={};(t.members||[]).forEach(function(m){ids[String(m.id)]=1});
+      var hit=L.filter(function(x){return ids[x.entryId]})[0];
+      if(hit)out[i]={mode:"manual",captainId:hit.entryId,multiplier:hit.mult}});
+    return out[1]||out[2]?out:null}).catch(function(){return null})}
 function autoRun(){
   if(C.busy||C.RS||C.err||!C.t1||!C.t2||C.t1===C.t2||!S.D)return;
   var c0=C,key=tkeyOf(C);
@@ -301,10 +311,12 @@ function autoRun(){
   apiR({api:"prep",t1:C.t1,t2:C.t2}).then(function(p){C=c0;C.busy=false;
     if(!p||p.error||!p.team1||!p.team2){C.err=(p&&(p.error||p.message))||"تعذّر تجهيز المقارنة";F.render();return}
     C.prep=p;
-    if(p.team1.needsCaptain||p.team2.needsCaptain){
-      /* المقارنة المدمجة في البطولات مفيهاش شاشة اختيار كابتن: بتحسب بالكابتن التلقائي، وتقدر تعدّل بزرار "تعديل الكابتن" */
-      if(C!==MAINC){run(false,true);return}
-      F.render();return}
+    if(C!==MAINC){
+      /* المقارنة المدمجة في البطولات: الكابتن = اللي التيم اختاره في "كبتنة التيمات" للجولة دي، ولو ماكبتنش بنرجع للتلقائي (أقل صافي) */
+      C.busy=true;F.render();
+      return capOvFor(p).then(function(ov){C=c0;C.busy=false;C.capOv=ov;C.capGwSeen=p.gameweek||S.gw;
+        run(false,!!(p.team1.needsCaptain||p.team2.needsCaptain))})}
+    if(p.team1.needsCaptain||p.team2.needsCaptain){F.render();return}
     run(false)}).catch(function(){C=c0;C.busy=false;C.err="تعذّر الاتصال بالسيرفر أو اتأخر";F.render()})}
 var _raC=R.afterRender;R.afterRender=function(){if(_raC)_raC();
   if(S.tab==="cmp"){C=MAINC;ACT=null;autoRun()}
@@ -322,7 +334,7 @@ window.__cmpEmbed={
     var keep=C;C=c;var h="";
     try{
       if(c.mode==="m"){t1=memKey(o.a&&o.a.team,o.a&&o.a.entryId);t2=memKey(o.b&&o.b.team,o.b&&o.b.entryId)}
-      if(c.t1!==t1||c.t2!==t2){c.t1=t1;c.t2=t2;c.RS=null;c.WI=null;c.prep=null;c.err=""}
+      if(c.t1!==t1||c.t2!==t2){c.t1=t1;c.t2=t2;c.RS=null;c.WI=null;c.prep=null;c.err="";c.capOv=null;c.capUser=false}
       if(!c.t1||!c.t2){h='<div class="empty">'+(c.mode==="m"?"العضو ده مش موجود في بيانات الجولة":"الفريق ده مش موجود")+"</div>"}
       else if(c.RS)h=cmpBody("");
       else{
@@ -339,5 +351,8 @@ window.__cmpEmbed={
 };
 /* لما اللايف يتحدث، المقارنات المدمجة المفتوحة بتتحسب تاني لوحدها */
 R.hooks.afterLive.push(function(){
-  [].forEach.call(document.querySelectorAll(".cmpEmb"),function(el){var c=EMB[el.getAttribute("data-ek")];if(!c||!c.RS||c.busy)return;var keep=C;C=c;try{run(false)}finally{C=keep}})});
+  [].forEach.call(document.querySelectorAll(".cmpEmb"),function(el){var c=EMB[el.getAttribute("data-ek")];if(!c||!c.RS||c.busy)return;
+    var go=function(){var keep=C;C=c;try{run(false)}finally{C=keep}};
+    if(c.mode==="m"||c.capUser||!c.prep){go();return}
+    capOvFor(c.prep).then(function(ov){if(ov)c.capOv=ov;go()},go)})});
 })();
