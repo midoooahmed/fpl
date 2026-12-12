@@ -56,7 +56,7 @@
   function applyDuels(cfg, st, ctx, f) {
     var D = cfg.duels;
     if (!duelsOn(cfg, st) || !ctx.mem || f.bye || f.ov || !f.a || !f.b || f.a === "?" || f.b === "?") return;
-    var A = ctx.mem(f.a, D.pair), B = ctx.mem(f.b, D.pair), n = Math.min(num(D.n) > 0 ? num(D.n) : 1e9, A.length, B.length);
+    var A = ctx.mem(f.a, D.pair, f.key + "|" + (D.seedKey || "")), B = ctx.mem(f.b, D.pair, f.key + "|" + (D.seedKey || "")), n = Math.min(num(D.n) > 0 ? num(D.n) : 1e9, A.length, B.length);
     if (!n) return;
     var pairs = [], wa = 0, wb = 0, dr = 0, all = true, mg = num(D.margin), i;
     for (i = 0; i < n; i++) {
