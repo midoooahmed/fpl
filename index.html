@@ -268,7 +268,7 @@ var SUBS=[["overview","الملخص"],["transfers","التحويلات"],["teams
 var NAMES={overview:"الملخص",transfers:"التحويلات",teams:"التيمات",members:"الأعضاء",players:"اللاعيبة"};
 var SK="fc_app_v1";
 var S={tab:"overview",theme:"dark",acc:"lime",gw:null,cur:null,D:null,busy:false,F:{groups:[],contests:[],q:"",play:"all",autoSubs:true,viceCap:true,capTeam:true,trChip:false,photos:true},sort:{members:"net",teams:"net",players:"own",transfers:"gain"},dir:"all",stack:[],live:true};
-try{var _s=JSON.parse(localStorage.getItem(SK)||"null");if(_s){["tab","theme","acc","gw"].forEach(function(k){if(_s[k]!=null)S[k]=_s[k]});if(_s.F)Object.assign(S.F,_s.F);if(_s.sort)Object.assign(S.sort,_s.sort)}}catch(e){}
+try{var _s=JSON.parse(localStorage.getItem(SK)||"null");if(_s){["theme","acc","gw"].forEach(function(k){if(_s[k]!=null)S[k]=_s[k]});if(_s.F)Object.assign(S.F,_s.F);if(_s.sort)Object.assign(S.sort,_s.sort)}}catch(e){}
 try{var _h=location.hash.match(/#s=([A-Za-z0-9_-]+)/);if(_h){var _j=JSON.parse(decodeURIComponent(escape(atob(_h[1].replace(/-/g,"+").replace(/_/g,"/")))));if(_j.gw)S.gw=_j.gw;if(_j.tab)S.tab=_j.tab;if(_j.F)Object.assign(S.F,_j.F)}}catch(e){}
 if(!_s||!_s.theme)S.theme=(window.matchMedia&&matchMedia("(prefers-color-scheme: light)").matches)?"light":"dark";
 function save(){try{localStorage.setItem(SK,JSON.stringify({tab:S.tab,theme:S.theme,acc:S.acc,gw:S.gw,F:S.F,sort:S.sort}))}catch(e){}}
@@ -613,7 +613,7 @@ function load(force){
 function refreshLive(force){
   if(!S.D||!CFG.API)return Promise.resolve();
   return api({api:force?"live":"liveCached",gw:S.gw}).then(function(r){var L=force?(r&&r.live):r&&r.live;if(L&&(!S.D.live||L.updatedAt>S.D.live.updatedAt)){R.hooks.beforeLive.forEach(function(f){try{f()}catch(e){}});S.D.live=L;derive();render();R.hooks.afterLive.forEach(function(f){try{f()}catch(e){}});if(force)toast("اتحدّث اللايف")}else if(force)toast((r&&r.message)||"مفيش جديد")}).catch(function(){if(force)toast("تعذّر تحديث اللايف")})}
-function setTab(t,nopush){if(!nopush&&t!==S.tab){(S.nav=S.nav||[]).push(S.tab);if(S.nav.length>30)S.nav.shift()}S.tab=t;save();S.stack=[];paintSheet();render();window.scrollTo(0,0)}
+function setTab(t,nopush){if(!nopush){if(t==="overview")S.nav=[];else if(t!==S.tab){(S.nav=S.nav||[]).push(S.tab);if(S.nav.length>30)S.nav.shift()}}S.tab=t;save();S.stack=[];paintSheet();render();window.scrollTo(0,0)}
 
 /* ===== الأحداث ===== */
 document.addEventListener("click",function(e){
@@ -662,7 +662,8 @@ setInterval(function(){if(!document.hidden)refreshLive(false)},60000);
   if(S.gw){go();return}
   api({api:"cur"}).then(function(r){S.cur=r.gw||1;S.gw=S.cur;save();go()}).catch(function(){S.gw=1;go()});
   api({api:"cur"}).then(function(r){S.cur=r.gw}).catch(function(){})})();
-function backTab(){var p=S.nav&&S.nav.pop();if(p==null)return false;setTab(p,true);return true}
+function tabOk(p){if(String(p).indexOf("tmcmp:")===0)return R.main.some(function(x){return x.id===p});return true}
+function backTab(){var p;while(S.nav&&S.nav.length){p=S.nav.pop();if(p!=null&&p!==S.tab&&tabOk(p)){setTab(p,true);return true}}return false}
 window.__fc={backTab:backTab,R:R,S:S,P:P,pPts:pPts,pStat:pStat,isPlayed:isPlayed,esc:esc,num:num,r1:r1,sgn:sgn,act:act,av:av,ini:ini,card:card,cam:cam,toast:toast,api:api,ic:ic,push:push,pop:pop,paintSheet:paintSheet,setTab:setTab,capture:capture,save:save,look:look,derive:derive,render:render,WM:WM,teamAgg:teamAgg,ownership:ownership,trGain:trGain,CFG:CFG,load:load,refreshLive:refreshLive,openMember:openMember,openPlayer:openPlayer,openTeam:openTeam,openFilters:openFilters,openSearch:openSearch,drillHtml:drillHtml,vOverview:vOverview,vMembers:vMembers,vTeams:vTeams,vPlayers:vPlayers,vTransfers:vTransfers,chipOf:chipOf,initP:initP,$:$,$$:$$};
 })();
 </script>
