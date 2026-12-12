@@ -151,9 +151,17 @@
         return teamScore(id, j);
       },
       mscore: function (id, g) { var X = memX[id], j = ix[g]; return X && j != null ? memNet(X, j) : null; },
-      mem: function (team, pair) {
+      mem: function (team, pair, key) {
         var L = (byTeam[team] || []).slice();
         if (pair === "rank") L.sort(function (a, b) { return b.total - a.total; });
+        else if (pair === "random") {
+          /* قرعة ثابتة لكل ماتش (نفس الماتش دايمًا نفس القرعة، وكل ماتش قرعته غير التاني) */
+          var sd = String(key || "") + "~" + team, h = 2166136261;
+          for (var q = 0; q < sd.length; q++) { h ^= sd.charCodeAt(q); h = Math.imul(h, 16777619); }
+          var a0 = h >>> 0, rnd = function () { a0 = (a0 + 0x6D2B79F5) | 0; var t = Math.imul(a0 ^ a0 >>> 15, 1 | a0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+          L.sort(function (a, b) { return String(a.m.entryId) < String(b.m.entryId) ? -1 : 1; });
+          for (var i = L.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), x = L[i]; L[i] = L[j]; L[j] = x; }
+        }
         return L.map(function (X) { return X.m.team + "|" + X.m.entryId; });
       },
       season: function (id) {
@@ -190,13 +198,13 @@
       ST.loading = false;
       if (!r || r.success === false) ST.err = (r && r.message) || "تعذّر تحميل البطولات";
       else { ST.items = (r.items || []).map(norm); ST.err = ""; CC = {}; }
-      if (S.tab === "tournaments" || S.tab === "tmcmp") F.render();
-    }).catch(function () { ST.loading = false; if (!ST.items) ST.err = "تعذّر الاتصال بالسيرفر"; if (S.tab === "tournaments" || S.tab === "tmcmp") F.render(); });
+      if (S.tab === "tournaments" || isCmpTab(S.tab)) F.render();
+    }).catch(function () { ST.loading = false; if (!ST.items) ST.err = "تعذّر الاتصال بالسيرفر"; if (S.tab === "tournaments" || isCmpTab(S.tab)) F.render(); });
   }
   function checkKeyR(k) { return F.api({ api: "tmCheck", key: k }).catch(function () { return null; }); }
   function checkKey(k) { return checkKeyR(k).then(function (r) { return !!(r && r.success); }); }
   function hint(r) { var m = r && r.message; if (!m) return "تعذّر الاتصال بالسيرفر"; if (m.indexOf("غير معروف") > -1) return "السيرفر لسه على نسخة قديمة: اعمل Deploy ← New version في Apps Script"; return m; }
-  if (ST.key) checkKey(ST.key).then(function (ok) { ST.admin = ok; if (S.tab === "tournaments" || S.tab === "tmcmp") F.render(); });
+  if (ST.key) checkKey(ST.key).then(function (ok) { ST.admin = ok; if (S.tab === "tournaments" || isCmpTab(S.tab)) F.render(); });
   function persist(it, okMsg) {
     if (ST.busy) return Promise.resolve();
     ST.busy = true;
@@ -617,7 +625,8 @@
       h += '<div class="cd tm-sec"><div class="ct">مواجهات الأعضاء</div><div class="tm-hint" style="margin:-4px 0 8px">كل تيم ضد تيم زي ما هو، وكمان أعضاء التيم بيلعبوا قصاد أعضاء التيم التاني في نفس الماتش (أي عدد، من غير ما يبقى 5 بالظبط). نقاط المواجهات بتتحسب بالطريقة اللي تختارها تحت. بتشتغل مع أي نوع مرحلة (دوري، مجموعات، خروج مغلوب، سويسري)، وتقدر تقفلها من مرحلة معينة.</div>' + ck("duels.on", du.on, "فعّل مواجهات الأعضاء في كل ماتش", 1);
       if (du.on) {
         h += '<div class="tm-g2">' + fld("عدد المواجهات في الماتش", inp("duels.n", du.n == null ? "" : du.n, { n: 1, ph: "فاضي = كل الأعضاء" })) + fld("فرق التعادل في المواجهة الواحدة (نقطة)", inp("duels.margin", du.margin == null ? 0 : du.margin, { n: 1 })) + "</div>" +
-          fld("مين بيلعب قصاد مين؟", sel("duels.pair", du.pair || "order", [["order", "بترتيب الأعضاء في الشيت (الأول قصاد الأول...)"], ["rank", "بترتيب نقاط الموسم (الأقوى قصاد الأقوى)"]])) +
+          fld("مين بيلعب قصاد مين؟", sel("duels.pair", du.pair || "order", [["order", "بترتيب الأعضاء في الشيت (الأول قصاد الأول...)"], ["rank", "بترتيب نقاط الموسم (الأقوى قصاد الأقوى)"], ["random", "بالقرعة (عشوائي لكل ماتش)"]])) +
+          (du.pair === "random" ? '<div class="tm-hint" style="margin:-2px 0 8px">القرعة بتتعمل لكل ماتش لوحده وبتفضل ثابتة بعد ما تتحدد.</div><button class="chip" data-tm="duelredraw" style="margin-bottom:10px">🎲 قرعة جديدة لكل المواجهات</button>' : "") +
           fld("نقاط المواجهات بتتحسب إزاي؟", sel("duels.score", du.score || "match", [["match", "الفايز بالمواجهات ياخد نقاط الفوز"], ["count", "كل فريق ياخد نقاط بعدد مواجهاته الكسبانة (4-1 = 4 و1)"], ["steal", "شفط: الفايز ياخد من الخاسر فرق المواجهات (4-1 = 3)"], ["count_steal", "الاتنين: عدد المواجهات + الشفط"]], { rr: 1 })) +
           ((du.score || "match") !== "match" ? '<div class="tm-g2">' + ((du.score === "count" || du.score === "count_steal") ? fld("نقاط كل مواجهة كسبانة", inp("duels.per", du.per == null ? "" : du.per, { n: 1, ph: "1" })) : "") + ((du.score === "steal" || du.score === "count_steal") ? fld("معامل الشفط (× الفرق)", inp("duels.steal", du.steal == null ? "" : du.steal, { n: 1, ph: "1" })) : "") + "</div>" : "") +
           fld("النتيجة بتتحسب إزاي؟", sel("duels.mode", du.mode || "add", [["add", "نقاط الماتش + نقاط مواجهات الأعضاء (بيتجمعوا)"], ["only", "مواجهات الأعضاء بس هي اللي بتحسم الماتش"]])) +
@@ -740,15 +749,15 @@
         if (!X0) return true;
         if (!canOpen(X0.a, X0.b)) { F.toast("تقدر تفتح مواجهة فريقك بس"); return true; }
         ST.cmp = { id: it.id, key: arg }; ST.duel = null; ST.cmpForce = false;
-        LS.set("fc_tmcmp", JSON.stringify({ id: it.id, key: arg, cur: S.cur || S.gw || 0, label: nameOf(X0.a) + " × " + nameOf(X0.b) }));
-        syncCmpItem(); F.render(); window.scrollTo(0, 0); return true;
+        addCmp(it, arg, nameOf(X0.a) + " × " + nameOf(X0.b));
+        F.render(); window.scrollTo(0, 0); return true;
       }
       case "cmpforce": ST.cmpForce = true; F.render(); return true;
       case "duel": { var dp = String(arg).split(":"); ST.duel = { li: Number(dp[0]), i: Number(dp[1]) }; F.render(); window.scrollTo(0, 0); return true; }
       case "duelback": ST.duel = null; F.render(); return true;
       case "cmpback": {
         ST.duel = null; ST.cmpForce = false;
-        if (S.tab === "tmcmp") { var sv0 = savedCmp(); if (sv0) { ST.cur = sv0.id; ST.cmp = null; saveUI(); } F.setTab("tournaments", true); return true; }
+        if (curCmp()) { var sv0 = curCmp(); if (sv0) { ST.cur = sv0.id; ST.cmp = null; saveUI(); } F.setTab("tournaments", true); return true; }
         ST.cmp = null; F.render(); return true;
       }
       case "refresh": ST.tries = 0; loadList(); return true;
@@ -789,6 +798,7 @@
         else if (pr[1] === "dn" && ix < arr.length - 1) { var x2 = arr[ix]; arr[ix] = arr[ix + 1]; arr[ix + 1] = x2; }
         rerender();
       } return true;
+      case "duelredraw": if (ST.edit && ST.edit.duels) { ST.edit.duels.seedKey = Math.random().toString(36).slice(2, 8); F.toast("اتعملت قرعة جديدة - احفظ البطولة"); rerender(); } return true;
       case "redraw": if (it) { it.cfg.stages[Number(arg)].seedKey = Math.random().toString(36).slice(2, 8); persist(it, "اتعملت قرعة جديدة"); } return true;
       case "fx": { var res = it && result(it); if (res) fxModal(it, res, arg); return true; }
       case "tie": { var res2 = it && result(it); if (res2) tieModal(it, res2, arg); return true; }
@@ -1074,22 +1084,89 @@
     });
     return h;
   }
-  /* المقارنة بتفضل في القايمة الجانبية طول الجولة */
-  var CMPITEM = { id: "tmcmp", name: "مقارنة مواجهتي", sub: "", icon: "swap" };
-  function savedCmp() {
-    var v = null; try { v = JSON.parse(LS.get("fc_tmcmp") || "null"); } catch (e) {}
-    if (!v) return null;
-    if (S.cur && v.cur && Number(v.cur) !== Number(S.cur)) { LS.del("fc_tmcmp"); return null; }
-    return v;
+  /* كل مقارنة مواجهة بتفتحها بتفضل في القايمة الجانبية طول الجولة، وجنبها ✕ لو عايز تشيلها */
+  var CMPS = [];
+  (function () {
+    var v = null; try { v = JSON.parse(LS.get("fc_tmcmps") || "null"); } catch (e) {}
+    if (!Array.isArray(v)) {
+      v = []; var old = null; try { old = JSON.parse(LS.get("fc_tmcmp") || "null"); } catch (e) {}
+      if (old && old.id && old.key) v.push({ seq: 1, id: old.id, key: old.key, cur: old.cur, label: old.label || "", sub: "" });
+      LS.del("fc_tmcmp");
+    }
+    CMPS = v.filter(function (x) { return x && x.seq && x.id && x.key; });
+  })();
+  function saveCmps() { LS.set("fc_tmcmps", JSON.stringify(CMPS)); }
+  function cmpTabId(seq) { return "tmcmp:" + seq; }
+  function isCmpTab(t) { return String(t || "").indexOf("tmcmp:") === 0; }
+  function cmpBySeq(seq) { var r = null; CMPS.forEach(function (x) { if (String(x.seq) === String(seq)) r = x; }); return r; }
+  function curCmp() { return isCmpTab(S.tab) ? cmpBySeq(S.tab.slice(6)) : null; }
+  function cmpView(seq) {
+    var sv = cmpBySeq(seq);
+    if (!sv) return '<div class="empty">المقارنة دي اتشالت.<br>افتح أي مواجهة من تبويب البطولات وهتفضل هنا طول الجولة.</div>';
+    if (!ST.items) {
+      if (ST.err) return '<div class="empty">' + esc(ST.err) + '<br><button class="chip" data-tm="refresh" style="margin-top:12px">حاول تاني</button></div>';
+      loadList(true); return '<div class="plz" style="min-height:240px"></div>';
+    }
+    var ci = itemById(sv.id);
+    return ci ? cmpHtml(ci, sv.key, true) : '<div class="empty">البطولة دي اتمسحت.</div>';
+  }
+  function pruneCmps() {
+    if (!S.cur) return;
+    var n = CMPS.length;
+    CMPS = CMPS.filter(function (v) { return !v.cur || Number(v.cur) === Number(S.cur); });
+    if (CMPS.length !== n) saveCmps();
   }
   function syncCmpItem() {
-    var sv = savedCmp(), i = R.main.indexOf(CMPITEM);
-    if (sv) { CMPITEM.sub = sv.label || ""; if (i < 0) R.main.push(CMPITEM); } else if (i > -1) R.main.splice(i, 1);
+    pruneCmps();
+    for (var i = R.main.length - 1; i >= 0; i--) if (isCmpTab(R.main[i].id)) R.main.splice(i, 1);
+    CMPS.forEach(function (v) {
+      R.views[cmpTabId(v.seq)] = function () { return cmpView(v.seq); };
+      R.main.push({ id: cmpTabId(v.seq), name: v.label || "مقارنة مواجهتي", sub: v.sub || "", icon: "swap" });
+    });
+    decorateDrawer();
   }
+  function addCmp(it, key, label) {
+    var hit = null; CMPS.forEach(function (v) { if (v.id === it.id && v.key === key) hit = v; });
+    var sub = (it.cfg && it.cfg.name) || "";
+    if (hit) { hit.label = label; hit.sub = sub; hit.cur = S.cur || S.gw || 0; }
+    else { var mx = 0; CMPS.forEach(function (v) { if (v.seq > mx) mx = v.seq; }); CMPS.push({ seq: mx + 1, id: it.id, key: key, cur: S.cur || S.gw || 0, label: label, sub: sub }); }
+    saveCmps(); syncCmpItem();
+  }
+  function removeCmp(seq) {
+    var sv = cmpBySeq(seq); if (!sv) return;
+    var here = isCmpTab(S.tab) && S.tab === cmpTabId(seq);
+    CMPS = CMPS.filter(function (v) { return String(v.seq) !== String(seq); });
+    delete R.views[cmpTabId(seq)];
+    saveCmps(); syncCmpItem();
+    if (here) { ST.cmp = null; F.setTab("tournaments", true); }
+    else F.render();
+  }
+  /* ✕ جنب كل مقارنة في القايمة الجانبية */
+  function decorateDrawer() {
+    var d = document.getElementById("drawer"); if (!d) return;
+    [].forEach.call(d.querySelectorAll('button.tb[data-tab^="tmcmp:"]'), function (b) {
+      if (b.querySelector(".tm-x")) return;
+      var x = document.createElement("span"); x.className = "tm-x"; x.setAttribute("data-tmx", b.getAttribute("data-tab").slice(6));
+      x.setAttribute("role", "button"); x.setAttribute("aria-label", "شيل المقارنة دي"); x.textContent = "✕";
+      b.insertBefore(x, b.lastElementChild);
+    });
+  }
+  (function () {
+    var st = document.createElement("style"); st.id = "tmXCss";
+    st.textContent = ".tm-x{flex:none;width:28px;height:28px;margin-inline-start:6px;display:grid;place-items:center;border-radius:9px;background:var(--s3);color:#ff6b81;font-size:13px;font-weight:700;cursor:pointer}.tm-x:active{transform:scale(.9)}";
+    document.head.appendChild(st);
+    document.addEventListener("click", function (e) {
+      var x = e.target && e.target.closest && e.target.closest("[data-tmx]");
+      if (!x) return;
+      e.preventDefault(); e.stopPropagation(); removeCmp(x.getAttribute("data-tmx"));
+    }, true);
+    var dr = document.getElementById("drawer");
+    if (dr && window.MutationObserver) new MutationObserver(function () { decorateDrawer(); }).observe(dr, { childList: true });
+  })();
   window.__tmNav = {
     back: function () {
-      if ((S.tab === "tmcmp" || S.tab === "tournaments") && ST.duel) { ST.duel = null; F.render(); return true; }
-      if (S.tab === "tmcmp") { F.setTab("tournaments", true); var sv = savedCmp(); if (sv) { ST.cur = sv.id; ST.cmp = null; saveUI(); F.render(); } return true; }
+      if ((curCmp() || S.tab === "tournaments") && ST.duel) { ST.duel = null; F.render(); return true; }
+      if (curCmp()) { var sv = curCmp(); F.setTab("tournaments", true); ST.cur = sv.id; ST.cmp = null; saveUI(); F.render(); return true; }
       if (S.tab !== "tournaments") return false;
       if (ST.edit) { if (confirm("تخرج من غير ما تحفظ التعديلات؟")) { ST.edit = null; ST.editId = null; F.render(); } return true; }
       if (ST.cmp) { ST.cmp = null; F.render(); return true; }
@@ -1101,15 +1178,7 @@
   /* ---------- ربط التبويب ---------- */
   R.tabs.push({ id: "tournaments", name: "البطولات" });
   var _title = R.title;
-  R.title = function (t) { return t === "tournaments" ? "البطولات" : (_title ? _title(t) : null); };
-  R.tabs.push({ id: "tmcmp", name: "مقارنة مواجهتي" });
-  R.views.tmcmp = function () {
-    var sv = savedCmp();
-    if (!sv) return '<div class="empty">مفيش مقارنة مفتوحة للجولة دي.<br>افتح أي مواجهة من تبويب البطولات وهتفضل هنا طول الجولة.</div>';
-    if (!ST.items) { loadList(true); return '<div class="plz" style="min-height:240px"></div>'; }
-    var ci = itemById(sv.id);
-    return ci ? cmpHtml(ci, sv.key, true) : '<div class="empty">البطولة دي اتمسحت.</div>';
-  };
+  R.title = function (t) { return t === "tournaments" ? "البطولات" : isCmpTab(t) ? "مقارنة مواجهتي" : (_title ? _title(t) : null); };
   R.views.tournaments = function () {
     saveUI();
     if (ST.edit) return editHtml();
@@ -1123,10 +1192,11 @@
   var _ra = R.afterRender;
   R.afterRender = function () {
     if (_ra) _ra();
-    var on = S.tab === "tournaments" || S.tab === "tmcmp";
+    var on = S.tab === "tournaments" || isCmpTab(S.tab);
     if (on && !wasOn) { ST.tries = 0; loadList(!!ST.items); }
     if (!on && wasOn) closeModal();
     if (on) { var at = document.querySelector(".tm-tabs .tm-tab.on"); if (at && at.scrollIntoView) { try { at.scrollIntoView({ inline: "center", block: "nearest" }); } catch (e) {} } }
     wasOn = on;
+    decorateDrawer();
   };
 })();
