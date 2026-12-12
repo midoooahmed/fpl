@@ -184,8 +184,8 @@
   var reg = (window.__backLayers = window.__backLayers || []);
   function closeTop() {
     var m;
-    if ((m = $("#pmModal"))) { m.remove(); return true; }
-    if ((m = $("#tmModal"))) { m.remove(); return true; }
+    var OV = ["#pmModal", "#tmModal", "#capAdm", "#vsAdm", "#trlModal"];
+    for (var oi = 0; oi < OV.length; oi++) { if ((m = $(OV[oi]))) { m.remove(); return true; } }
     var md = $("#modal"); if (md && md.classList.contains("show")) { md.classList.remove("show"); return true; }
     if ($(".dd.open")) { ddClose(); return true; }
     if (document.body.classList.contains("dro")) { document.body.classList.remove("dro"); return true; }
@@ -194,14 +194,22 @@
     if (window.__tmNav && window.__tmNav.back()) return true;
     if (F.backTab && F.backTab()) return true;
     if (S.tab !== "overview") { F.setTab("overview", true); return true; }
-    return false;
+    return false; /* احنا في الرئيسية ومفيش حاجة مفتوحة: الرجوع هيطلّع من التطبيق */
   }
   /* المتصفح بيتجاهل إدخالات الهيستوري اللي مش جاية من لمسة، فبنتأكد إن فيه "حارس" فوق الهيستوري بعد أي لمسة */
   function arm() { try { if (!history.state || history.state.fc !== 1) history.pushState(guard, ""); } catch (e) {} }
   ["pointerup", "touchend", "click"].forEach(function (ev) { document.addEventListener(ev, arm, true); });
-  window.addEventListener("popstate", function () {
-    if (window.__fcGate) { try { history.pushState(guard, ""); } catch (e) {} return; }
-    if (closeTop()) { try { history.pushState(guard, ""); } catch (e) {} }
+  /* الهيستوري دايمًا فيه إدخالين: [قاعدة fc:0] ثم [حارس fc:1] واحنا واقفين على الحارس.
+     زرار الرجوع بيرجّعنا للقاعدة، فلو قدرنا نرجع صفحة جوه التطبيق بنعمل history.go(1) نرجع للحارس (من غير إدخال جديد)،
+     ولو احنا في الرئيسية بنسيبه يطلع من التطبيق. */
+  function stay() { try { history.go(1); } catch (e) { try { history.pushState(guard, ""); } catch (x) {} } }
+  window.addEventListener("popstate", function (ev) {
+    var st = ev.state || history.state;
+    if (st && st.fc === 1) return; /* رجعنا للحارس (بعد go(1)) */
+    if (window.__fcGate) { stay(); return; }
+    var handled = false;
+    try { handled = closeTop(); } catch (e) { console.error(e); }
+    if (handled) stay();
     else { window.__fcExit = true; history.back(); }
   });
 
