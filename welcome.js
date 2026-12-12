@@ -229,7 +229,7 @@
     var res = null, entered = false;
     visit(p).then(function (r) { res = r; if (entered) say(r); });
     function say(r) {
-      if (r && r.success) F.toast(r.counted ? "نوّرت يا " + (r.person || p.person) + " - دي دخولتك رقم " + r.count : "نوّرت يا " + (r.person || p.person) + " (لسه في نفس الزيارة - الدخولة الجديدة بتتحسب بعد ربع ساعة)");
+      if (r && r.success) F.toast(r.counted ? "نوّرت يا " + (r.person || p.person) + " - ده دخولك رقم " + r.count : "نوّرت يا " + (r.person || p.person) + " (لسه في نفس الزيارة - الدخولة الجديدة بتتحسب بعد ربع ساعة)");
     }
     setTimeout(function () { enter(function () { entered = true; if (res) say(res); }); }, RM ? 150 : 1000);
   }
