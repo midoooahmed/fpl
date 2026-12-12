@@ -6,7 +6,7 @@
   "use strict";
   var F = window.__fc, R = F.R, S = F.S, esc = F.esc;
   var ROOT = document.createElement("div"); ROOT.id = "capRoot";
-  var ST = { info: null, err: "", loading: false, team: "", sel: {}, pwd: "", show: false, grp: "__all", sk: "team", sd: 1, admin: "", busy: false, off: 0, armed: false, bulkGw: 0, bulkDirty: false, bulkText: "" };
+  var ST = { info: null, err: "", loading: false, team: "", sel: {}, pwd: "", show: false, grp: "__all", sk: "team", sd: 1, admin: "", busy: false, off: 0, armed: false, bulkGw: 0, bulkDirty: false, bulkText: "", vg: 0, hp: false, hist: {}, hbusy: 0 };
   var wasCap = false, tmr = 0;
   /* بيفتكر آخر تيم وآخر مجموعة اتفتحت وآخر اختيارات كابتن (حتى لو لسه ماتأكدتش) */
   try {
@@ -60,6 +60,8 @@
       "#capRoot .cp-tab.on{background:var(--ac);border-color:var(--ac);color:#0B0F19;font-weight:600}" +
       "#capRoot .cp-tb th{cursor:pointer;white-space:nowrap}#capRoot .cp-tb td.cp-c{font-weight:600;color:var(--act)}" +
       "#capRoot .cp-hint{font-size:12px;color:var(--mu);margin-top:8px}" +
+      "#capRoot .cp-past{margin:12px 2px 0}#capRoot .cp-past .cp-tabs{padding-top:8px}" +
+      "#capRoot .cp-old{margin:0 0 10px;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,var(--ac) 12%,transparent);border:1px solid color-mix(in srgb,var(--ac) 40%,transparent);font-size:12.5px}" +
       "#capRoot .cp-cols{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 2px 0;font-size:13px;color:var(--mu)}" +
       "#capRoot .cp-ck{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:99px;border:1.5px solid var(--ln);background:var(--s1);color:var(--tx);font-size:13px;font-weight:500;cursor:pointer;user-select:none}" +
       "#capRoot .cp-ck input{width:17px;height:17px;margin:0;accent-color:var(--ac);cursor:pointer}" +
@@ -137,15 +139,64 @@
         }).join("") + "</div></div>";
     }).join("");
   }
+  /* الجولة اللي اللوحة بتعرضها: الجاية (الافتراضي) أو أي جولة فاتت */
+  function viewGw() { var I = ST.info || {}; return ST.vg && ST.vg !== I.gw ? ST.vg : I.gw; }
+  function isPast() { var I = ST.info || {}; return !!(ST.vg && ST.vg !== I.gw); }
+  function memberName(team, contest, entryId) {
+    var hit = ((ST.info && ST.info.teams) || []).filter(function (e) { return e.team === team && (e.contest || "") === (contest || ""); })[0], nm = "";
+    ((hit && hit.members) || []).forEach(function (m) { if (String(m.entryId) === String(entryId)) nm = m.person; });
+    if (!nm) ((ST.info && ST.info.teams) || []).forEach(function (e) { if (e.team === team) (e.members || []).forEach(function (m) { if (!nm && String(m.entryId) === String(entryId)) nm = m.person; }); });
+    return nm;
+  }
+  function normPicks(list) {
+    return (list || []).map(function (x) {
+      return { team: x.team, contest: x.contest || "", entryId: x.entryId, person: x.person || memberName(x.team, x.contest, x.entryId) || (x.entryId != null ? "#" + x.entryId : ""), time: x.time || "", ts: x.ts || 0 };
+    });
+  }
+  /* كباتن جولة فاتت: من capGw، ولو السيرفر مش عارفه بنرجع لسجل الكباتن (capHistory) */
+  function fetchHist(g) {
+    return F.api({ api: "capGw", gw: g }).then(function (r) {
+      if (r && r.success !== false && r.picks) return normPicks(r.picks);
+      throw new Error("capGw");
+    }).catch(function () {
+      return F.api({ api: "capHistory" }).then(function (r) {
+        if (!r || r.success === false) throw new Error("capHistory");
+        var G = (r.caps || {})[g] || {}, out = [];
+        ((ST.info && ST.info.teams) || []).forEach(function (e) {
+          var id = G[e.team + "|" + (e.contest || "")];
+          if (id === undefined) id = G[e.team + "|" + e.contest];
+          if (id !== undefined && id !== null && id !== "") out.push({ team: e.team, contest: e.contest || "", entryId: id });
+        });
+        return normPicks(out);
+      });
+    });
+  }
+  function pickView(g) {
+    var I = ST.info || {}; g = Math.floor(Number(g));
+    if (!g || g === I.gw) { ST.vg = 0; ST.hbusy = 0; drawBoard(); return; }
+    ST.vg = g;
+    if (ST.hist[g]) { ST.hbusy = 0; drawBoard(); return; }
+    ST.hbusy = g; drawBoard();
+    fetchHist(g).then(function (picks) {
+      ST.hist[g] = picks; if (ST.hbusy === g) ST.hbusy = 0; drawBoard();
+    }).catch(function () {
+      if (ST.hbusy === g) { ST.hbusy = 0; ST.vg = 0; }
+      F.toast("تعذّر تحميل كباتن الجولة " + g); drawBoard();
+    });
+  }
+  function viewMap() {
+    if (!isPast()) return pickMap();
+    var m = {}; (ST.hist[ST.vg] || []).forEach(function (x) { m[x.team + "|" + (x.contest || "")] = x; }); return m;
+  }
   function boardRows() {
-    var P = pickMap();
+    var P = viewMap(), past = isPast();
     return ST.info.teams.map(function (e) {
-      var p = P[e.team + "|" + e.contest];
+      var p = past ? P[e.team + "|" + (e.contest || "")] : (P[e.team + "|" + e.contest] || P[e.team + "|" + (e.contest || "")]);
       return { team: e.team, group: e.group || "", contest: e.contest || "", cap: p ? p.person : "", time: p ? p.time : "", ts: p ? p.ts : 0 };
     });
   }
   function boardHtml() {
-    var rows = boardRows(), groups = [], seen = {};
+    var rows = boardRows(), groups = [], seen = {}, vgw = viewGw(), past = isPast(), I0 = ST.info || {};
     rows.forEach(function (r) { if (!seen[r.group]) { seen[r.group] = 1; groups.push(r.group); } });
     var left = rows.filter(function (r) { return !r.cap; }).length;
     var tabs = '<button class="cp-tab' + (ST.grp === "__all" ? " on" : "") + '" data-capg="__all">الكل</button>' +
@@ -171,8 +222,14 @@
     var colsBar = '<div class="cp-cols"><span>الأعمدة:</span>' + COLS.map(function (c) {
       return '<label class="cp-ck"><input type="checkbox" data-capcol="' + c.k + '"' + (CV[c.k] ? " checked" : "") + "><span>" + c.l + "</span></label>";
     }).join("") + "</div>";
-    return colsBar + '<div class="cp-cols" style="margin-top:6px"><button type="button" class="chip" data-capcopy>📋 نسخ اللوحة</button></div>' + F.card("كباتن الجولة " + ST.info.gw,
-      '<div class="ct">لوحة الكباتن - الجولة ' + (ST.info.gw || "–") + '</div><div class="cp-tabs">' + tabs + "</div>" +
+    var last = (I0.gw || S.cur || S.gw || 1) - 1, gwChips = "";
+    if (I0.gw) gwChips += '<button class="cp-tab' + (past ? "" : " on") + '" data-capvg="' + I0.gw + '">الجولة ' + I0.gw + "" + "</button>";
+    for (var gi = last; gi >= 1; gi--) gwChips += '<button class="cp-tab' + (past && ST.vg === gi ? " on" : "") + '" data-capvg="' + gi + '">الجولة ' + gi + "</button>";
+    var pastBar = '<div class="cp-cols cp-past" style="margin-top:6px;display:block"><button type="button" class="chip" data-capvg="toggle">📅 كباتن الجولات السابقة' + (past ? " · الجولة " + vgw : "") + (ST.hp ? " ▲" : " ▼") + "</button>" +
+      (ST.hp || past ? '<div class="cp-tabs">' + gwChips + "</div>" : "") + "</div>";
+    var oldNote = past ? '<div class="cp-old">' + (ST.hbusy ? "بيجيب كباتن الجولة " + vgw + " ..." : "بتشوف كباتن الجولة " + vgw + " (جولة فاتت)." + (I0.autoFrom > 0 && vgw >= I0.autoFrom ? " التيم اللي ماكبتنش فيها اتحسب له أضعف عضو تلقائي." : "")) + "</div>" : "";
+    return colsBar + '<div class="cp-cols" style="margin-top:6px"><button type="button" class="chip" data-capcopy>📋 نسخ اللوحة</button></div>' + pastBar + F.card("كباتن الجولة " + vgw,
+      '<div class="ct">لوحة الكباتن - الجولة ' + (vgw || "–") + "</div>" + oldNote + '<div class="cp-tabs">' + tabs + "</div>" +
       '<div class="tbl-sc"><table class="mini-t cp-tb"><thead><tr><th>#</th>' + vis.map(function (c) { var sk = c.k === "time" ? "ts" : c.k; return '<th data-caps="' + sk + '">' + c.l + arr(sk) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       (body || '<tr><td colspan="' + (vis.length + 1) + '" class="mut">مفيش نتايج</td></tr>') + "</tbody></table></div>", "plus ov-full");
   }
@@ -242,7 +299,7 @@
     F.api({ api: "capSave", team: ST.team, password: ST.pwd, picks: JSON.stringify(picks) }).then(function (r) {
       ST.busy = false;
       if (r && r.success) {
-        ST.pwd = ""; ping(); F.toast(r.message);
+        ST.pwd = ""; ping(); if (window.__capPicks) window.__capPicks.fresh(); F.toast(r.message);
         if (F.load && r.gw === S.gw) F.load();
         return load(true).then(function () { seedSel(); drawBlocks(); drawBoard(); var pw = q("#capPwd"); if (pw) pw.value = ""; var bb = q("#capSave"); if (bb) { bb.disabled = !!(ST.info && ST.info.locked); bb.textContent = "تأكيد الكبتنة"; } msg(r.message, true); });
       }
@@ -396,7 +453,7 @@
     (function next() {
       if (i >= rows.length) {
         if (msgEl) msgEl.innerHTML = "اتسجّل " + okN + " من " + rows.length + " للجولة " + bulkGwSel() + (bad.length ? "<br>" + bad.map(function (b) { return "✗ " + esc(b); }).join("<br>") : "");
-        load(true).then(function () { drawBoard(); }); if (okN) { ping(); if (F.load && bulkGwSel() === S.gw) F.load(); } return;
+        ST.hist = {}; load(true).then(function () { drawBoard(); }); if (okN) { ping(); if (window.__capPicks) window.__capPicks.fresh(); if (F.load && bulkGwSel() === S.gw) F.load(); } return;
       }
       var r = rows[i++]; if (msgEl) msgEl.textContent = "بيسجّل " + i + " / " + rows.length + " ...";
       F.api({ api: "capBulk", key: key, team: r.team, picks: JSON.stringify(r.picks), gw: bulkGwSel() }).then(function (res) {
@@ -421,7 +478,7 @@
       F.api({ api: "capClear", key: gk, gw: gg }).then(function (r) {
         if (mo) mo.textContent = (r && r.message) || "تم";
         var tx0 = document.getElementById("capBulkTx"); if (tx0) tx0.value = ""; ST.bulkText = ""; ST.bulkDirty = false;
-        load(true).then(function () { drawBoard(); if (F.load && gg === S.gw) F.load(); });
+        ST.hist = {}; load(true).then(function () { drawBoard(); if (F.load && gg === S.gw) F.load(); });
       }).catch(function () { if (mo) mo.textContent = "فشل الاتصال بالسيرفر"; });
       return;
     }
@@ -447,6 +504,7 @@
   ROOT.addEventListener("click", function (e) {
     var t = e.target, b;
     if ((b = t.closest("[data-capc]"))) { ST.sel[b.getAttribute("data-capc")] = b.getAttribute("data-cape"); persistUI(); drawBlocks(); return; }
+    if ((b = t.closest("[data-capvg]"))) { var vv = b.getAttribute("data-capvg"); if (vv === "toggle") { ST.hp = !ST.hp; drawBoard(); } else pickView(vv); return; }
     if ((b = t.closest("[data-capg]"))) { ST.grp = b.getAttribute("data-capg"); persistUI(); drawBoard(); return; }
     if ((b = t.closest("[data-caps]"))) { var k = b.getAttribute("data-caps"); if (ST.sk === k) ST.sd = -ST.sd; else { ST.sk = k; ST.sd = 1; } persistUI(); drawBoard(); return; }
     if (t.closest("[data-capcopy]")) { copyBoard(); return; }
@@ -479,6 +537,44 @@
     var d = document.getElementById("capAdm");
     if (d && e.target === d) d.remove();
   });
+
+  /* ---------- اختيارات الكباتن لباقي التطبيق ----------
+     window.__capPicks.get(gw) -> Promise<{ "اسم التيم": [{ entryId, mult, contest }] }>
+     بتستخدمها المقارنة في البطولات علشان الكابتن يبقى اللي التيم اختاره فعلًا (مش أقل لاعب). */
+  var PK = { t: 0, caps: null, p: null }, PI = { t: 0, info: null, p: null };
+  function pkCaps() {
+    if (PK.caps && Date.now() - PK.t < 40000) return Promise.resolve(PK.caps);
+    if (PK.p) return PK.p;
+    PK.p = F.api({ api: "capHistory" }).then(function (r) { PK.p = null; if (r && r.success) { PK.caps = r.caps || {}; PK.t = Date.now(); } return PK.caps || {}; }).catch(function () { PK.p = null; return PK.caps || {}; });
+    return PK.p;
+  }
+  function pkInfo() {
+    if (ST.info) return Promise.resolve(ST.info);
+    if (PI.info && Date.now() - PI.t < 120000) return Promise.resolve(PI.info);
+    if (PI.p) return PI.p;
+    PI.p = F.api({ api: "capInfo" }).then(function (r) { PI.p = null; if (r && r.success !== false) { PI.info = r; PI.t = Date.now(); } return PI.info || { teams: [] }; }).catch(function () { PI.p = null; return PI.info || { teams: [] }; });
+    return PI.p;
+  }
+  window.__capPicks = {
+    get: function (gw) {
+      return Promise.all([pkCaps(), pkInfo()]).then(function (a) {
+        var G = a[0][gw] || {}, info = a[1] || {}, out = {}, seen = {};
+        (info.teams || []).forEach(function (e) {
+          var k1 = e.team + "|" + (e.contest || ""), id = G[k1];
+          if (id === undefined) id = G[e.team + "|" + e.contest];
+          if (id === undefined || id === null || id === "") return;
+          seen[k1] = 1; (out[e.team] = out[e.team] || []).push({ entryId: String(id), mult: Number(e.capMult) === 3 ? 3 : 2, contest: e.contest || "" });
+        });
+        Object.keys(G).forEach(function (k) {
+          if (seen[k] || G[k] === "" || G[k] == null) return;
+          var i = k.lastIndexOf("|"), team = i > -1 ? k.slice(0, i) : k;
+          (out[team] = out[team] || []).push({ entryId: String(G[k]), mult: 2, contest: i > -1 ? k.slice(i + 1) : "" });
+        });
+        return out;
+      });
+    },
+    fresh: function () { PK.t = 0; PI.t = 0; }
+  };
 
   /* ---------- ربطها بالتطبيق ---------- */
   R.tabs.push({ id: "captain", name: "كبتنة التيمات" });
